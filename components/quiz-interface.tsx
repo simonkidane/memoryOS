@@ -1,19 +1,27 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { QuizQuestion } from '@/types';
 import { CheckCircle, XCircle, RotateCcw } from 'lucide-react';
 
-interface QuizInterfaceProps {
-  questions: QuizQuestion[];
+export interface QuizResult {
+  questionIndex: number;
+  correct: boolean;
 }
 
-export function QuizInterface({ questions }: QuizInterfaceProps) {
+interface QuizInterfaceProps {
+  questions: QuizQuestion[];
+  onComplete?: (results: QuizResult[]) => void;
+}
+
+export function QuizInterface({ questions, onComplete }: QuizInterfaceProps) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null);
   const [showExplanation, setShowExplanation] = useState(false);
   const [score, setScore] = useState(0);
   const [answeredQuestions, setAnsweredQuestions] = useState<number[]>([]);
+  const [questionResults, setQuestionResults] = useState<Record<number, boolean>>({});
+  const hasCalledComplete = useRef(false);
 
   const currentQuestion = questions[currentIndex];
   const isCorrect = selectedAnswer === currentQuestion.correctAnswer;
@@ -31,6 +39,7 @@ export function QuizInterface({ questions }: QuizInterfaceProps) {
 
     if (!answeredQuestions.includes(currentIndex)) {
       setAnsweredQuestions([...answeredQuestions, currentIndex]);
+      setQuestionResults(prev => ({ ...prev, [currentIndex]: isCorrect }));
       if (isCorrect) {
         setScore(score + 1);
       }
@@ -51,7 +60,18 @@ export function QuizInterface({ questions }: QuizInterfaceProps) {
     setShowExplanation(false);
     setScore(0);
     setAnsweredQuestions([]);
+    setQuestionResults({});
+    hasCalledComplete.current = false;
   };
+
+  useEffect(() => {
+    if (!isComplete || hasCalledComplete.current) return;
+    hasCalledComplete.current = true;
+    const results: QuizResult[] = Object.entries(questionResults).map(
+      ([idx, correct]) => ({ questionIndex: Number(idx), correct })
+    );
+    onComplete?.(results);
+  }, [isComplete, questionResults, onComplete]);
 
   if (isComplete) {
     const percentage = Math.round((score / questions.length) * 100);

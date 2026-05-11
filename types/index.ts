@@ -43,3 +43,14 @@ export interface StudySession {
   currentMode: TransformMode | null;
   chatHistory: ChatMessage[];
 }
+
+export interface SRConcept {
+  id: string;
+  content: string;
+  format: TransformMode;
+  payload?: QuizQuestion | TikTokCard | string;
+  dueDate: number;
+  interval: number;
+  easeFactor: number;
+  repetitions: number;
+}

@@ -43,19 +43,35 @@ const config: Config = {
           DEFAULT: "hsl(var(--card))",
           foreground: "hsl(var(--card-foreground))",
         },
+        brand: {
+          purple: "#6C5CE7",
+          cyan: "#00F0FF",
+          pink: "#FF79C6",
+          gold: "#FFD166",
+          bg: "#0D0D12",
+          card: "#1A1A24",
+        },
       },
       borderRadius: {
         lg: "var(--radius)",
         md: "calc(var(--radius) - 2px)",
         sm: "calc(var(--radius) - 4px)",
       },
+      fontFamily: {
+        sans: ["var(--font-jakarta)", "Plus Jakarta Sans", "Inter", "sans-serif"],
+      },
       animation: {
         float: "float 3s ease-in-out infinite",
+        "pulse-glow": "pulse-glow 2s ease-in-out infinite",
       },
       keyframes: {
         float: {
           "0%, 100%": { transform: "translateY(0px)" },
           "50%": { transform: "translateY(-10px)" },
+        },
+        "pulse-glow": {
+          "0%, 100%": { boxShadow: "0 0 20px rgba(108, 92, 231, 0.4)" },
+          "50%": { boxShadow: "0 0 50px rgba(108, 92, 231, 0.8)" },
         },
       },
     },

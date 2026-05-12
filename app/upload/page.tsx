@@ -2,9 +2,11 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useStudySession } from '@/contexts/study-session-context';
 import { BrainMascot } from '@/components/brain-mascot';
-import { Upload, FileText } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
+import { addConcept, generateConceptId } from '@/lib/spacedRepetition';
 
 export default function UploadPage() {
   const router = useRouter();
@@ -23,9 +25,14 @@ export default function UploadPage() {
     setError('');
 
     try {
-      // For text input, we can directly set it
-      setOriginalContent(textContent);
-      router.push('/results');
+      const text = textContent.trim();
+      setOriginalContent(text);
+      addConcept({
+        id: generateConceptId(text),
+        content: text.length > 300 ? text.slice(0, 297) + '…' : text,
+        format: 'simplify',
+      });
+      router.push('/mood-check');
     } catch (err) {
       setError('Failed to process content. Please try again.');
       console.error(err);
@@ -38,7 +45,6 @@ export default function UploadPage() {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Check file size (10MB max)
     if (file.size > 10 * 1024 * 1024) {
       setError('File is too large. Maximum size is 10MB.');
       return;
@@ -56,15 +62,18 @@ export default function UploadPage() {
         body: formData,
       });
 
-      if (!response.ok) {
-        throw new Error('Failed to process file');
-      }
-
       const data = await response.json();
-      setOriginalContent(data.extractedText);
-      router.push('/results');
+      if (!response.ok) throw new Error(data.error ?? 'Failed to process file');
+      const text: string = data.extractedText;
+      setOriginalContent(text);
+      addConcept({
+        id: generateConceptId(text),
+        content: text.length > 300 ? text.slice(0, 297) + '…' : text,
+        format: 'simplify',
+      });
+      router.push('/mood-check');
     } catch (err) {
-      setError('Failed to process file. Please try again or paste text instead.');
+      setError(err instanceof Error ? err.message : 'Failed to process file. Please try again.');
       console.error(err);
     } finally {
       setIsProcessing(false);
@@ -72,63 +81,91 @@ export default function UploadPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-gray-900 via-purple-900/20 to-gray-900">
-      <div className="container mx-auto px-4 py-16">
+    <div className="min-h-screen bg-[#0D0D12] relative overflow-hidden">
+      {/* Ambient glow */}
+      <div
+        className="absolute top-0 left-1/2 -translate-x-1/2 w-[600px] h-[400px] rounded-full pointer-events-none"
+        style={{ background: 'radial-gradient(ellipse, rgba(108,92,231,0.12) 0%, transparent 70%)' }}
+      />
+
+      <div className="container mx-auto px-4 py-16 relative z-10">
         <div className="max-w-3xl mx-auto">
+
+          {/* Back */}
+          <div className="mb-8">
+            <Link href="/">
+              <button className="flex items-center gap-2 text-gray-500 hover:text-white transition-colors text-sm">
+                <ArrowLeft className="w-4 h-4" />
+                Back
+              </button>
+            </Link>
+          </div>
+
           {/* Header */}
-          <div className="text-center mb-12">
+          <div className="flex flex-col items-center text-center mb-10">
             <BrainMascot state={isProcessing ? 'thinking' : 'idle'} size="md" />
-            <h1 className="text-4xl md:text-5xl font-bold text-white mt-6 mb-4">
-              Upload your study material
+            <h1 className="text-4xl md:text-5xl font-bold text-white mt-6 mb-3 tracking-tight">
+              Drop your notes.
             </h1>
-            <p className="text-xl text-gray-300">
-              Paste your notes or upload a PDF
+            <p className="text-gray-400 text-lg">
+              We&apos;ll make them make sense.
             </p>
             {session.mood && (
-              <p className="text-purple-400 mt-2">
+              <span className="inline-block badge-purple mt-3">
                 Vibe: {session.mood.replace('-', ' ')}
-              </p>
+              </span>
             )}
           </div>
 
-          {/* Info: Text input is primary */}
-          <div className="text-center mb-6">
-            <p className="text-gray-400 text-sm">
-              Paste your notes below (PDF upload coming soon)
-            </p>
+          {/* Text Input Card */}
+          <div className="card-glass p-6 mb-5">
+            <textarea
+              value={textContent}
+              onChange={(e) => setTextContent(e.target.value)}
+              placeholder="Paste your study notes, textbook passages, lecture notes, or any material you want to learn..."
+              className="w-full h-56 rounded-xl p-4 text-white placeholder-gray-600 focus:outline-none focus:ring-2 resize-none text-sm leading-relaxed"
+              style={{
+                background: 'rgba(13, 13, 18, 0.6)',
+                border: '1px solid rgba(108, 92, 231, 0.2)',
+              }}
+              disabled={isProcessing}
+            />
+            <div className="flex justify-between items-center mt-4">
+              <p className="text-xs text-gray-600">
+                {textContent.length} characters
+              </p>
+              <button
+                onClick={handleTextSubmit}
+                disabled={isProcessing || !textContent.trim()}
+                className="btn-primary disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:scale-100"
+              >
+                {isProcessing ? 'Processing...' : 'Transform →'}
+              </button>
+            </div>
           </div>
 
-          {/* Text Input */}
-          <div className="card-glass p-6 mb-6">
-              <textarea
-                value={textContent}
-                onChange={(e) => setTextContent(e.target.value)}
-                placeholder="Paste your study notes, textbook passages, lecture notes, or any material you want to learn..."
-                className="w-full h-64 bg-gray-900/50 border border-gray-700 rounded-lg p-4 text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-purple-500 resize-none"
-                disabled={isProcessing}
-              />
-              <div className="flex justify-between items-center mt-4">
-                <p className="text-sm text-gray-400">
-                  {textContent.length} characters
-                </p>
-                <button
-                  onClick={handleTextSubmit}
-                  disabled={isProcessing || !textContent.trim()}
-                  className="btn-primary disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {isProcessing ? 'Processing...' : 'Transform →'}
-                </button>
-              </div>
+          {/* Upload option */}
+          <div className="flex items-center gap-4 mb-5">
+            <div className="flex-1 h-px" style={{ background: 'rgba(108,92,231,0.15)' }} />
+            <span className="text-gray-600 text-xs">or upload a file</span>
+            <div className="flex-1 h-px" style={{ background: 'rgba(108,92,231,0.15)' }} />
           </div>
 
-          {/* Error Message */}
+          <label className="flex items-center justify-center gap-3 p-4 rounded-xl cursor-pointer transition-all duration-200 hover:border-[rgba(108,92,231,0.4)]"
+                 style={{ background: 'rgba(26,26,36,0.4)', border: '1px dashed rgba(108,92,231,0.25)' }}>
+            <span className="text-gray-500 text-sm">Upload PDF or Text file</span>
+            <input type="file" accept=".pdf,.txt" onChange={handleFileUpload} className="hidden" />
+          </label>
+
+          {/* Error */}
           {error && (
-            <div className="bg-red-500/10 border border-red-500 rounded-lg p-4 text-red-400 text-center">
+            <div className="mt-5 rounded-xl p-4 text-center text-sm"
+                 style={{ background: 'rgba(255,121,198,0.08)', border: '1px solid rgba(255,121,198,0.3)', color: '#FF79C6' }}>
               {error}
             </div>
           )}
 
-          {/* Sample Content */}
+          {/* Sample content */}
           <div className="mt-8 text-center">
             <button
               onClick={() => {
@@ -147,7 +184,10 @@ The overall equation for photosynthesis is:
 Photosynthesis is crucial for life on Earth as it produces oxygen and serves as the foundation of the food chain.`
                 );
               }}
-              className="text-purple-400 hover:text-purple-300 underline text-sm"
+              className="text-sm transition-colors duration-200"
+              style={{ color: '#6C5CE7' }}
+              onMouseEnter={e => (e.currentTarget.style.color = '#A78BFA')}
+              onMouseLeave={e => (e.currentTarget.style.color = '#6C5CE7')}
             >
               Try with sample content (Photosynthesis)
             </button>

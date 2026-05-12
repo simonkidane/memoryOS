@@ -8,61 +8,9 @@ import { BrainMascot } from '@/components/brain-mascot';
 import { TikTokCard } from '@/components/tiktok-card';
 import { PanicSheet } from '@/components/panic-sheet';
 import { QuizInterface, QuizResult } from '@/components/quiz-interface';
-import {
-  TransformMode,
-  TikTokCard as TikTokCardData,
-  PanicSheet as PanicSheetData,
-  QuizQuestion,
-} from '@/types';
-import {
-  addConcept,
-  getDueConcepts,
-  getDueCountByFormat,
-  DueCountByFormat,
-  recordReview,
-  generateConceptId,
-  isContentModeProcessed,
-  markContentModeProcessed,
-} from '@/lib/spacedRepetition';
-import { ReviewSession } from '@/components/review-session';
-import { Sparkles, Zap, MessageSquare, BookOpen, Loader2, Brain } from 'lucide-react';
-
-function extractAndAddConcepts(mode: TransformMode, transformed: unknown): void {
-  if (mode === 'tiktok') {
-    (transformed as TikTokCardData[]).forEach(card => {
-      addConcept({
-        id: generateConceptId(card.hook),
-        content: `${card.hook} — ${card.explanation}`,
-        format: 'tiktok',
-        payload: card,
-      });
-    });
-  } else if (mode === 'panic') {
-    const panic = transformed as PanicSheetData;
-    panic.highYield.forEach(item =>
-      addConcept({ id: generateConceptId(item), content: item, format: 'panic', payload: item })
-    );
-    panic.keyTerms.forEach(({ term, definition }) => {
-      const text = `${term}: ${definition}`;
-      addConcept({ id: generateConceptId(term), content: text, format: 'panic', payload: text });
-    });
-  } else if (mode === 'simplify') {
-    (transformed as string)
-      .split(/\n\n+/)
-      .filter(Boolean)
-      .slice(0, 6)
-      .forEach(chunk => {
-        const clean = chunk.replace(/^##\s+/, '').trim();
-        if (clean.length >= 30) {
-          addConcept({ id: generateConceptId(clean), content: clean, format: 'simplify', payload: clean });
-        }
-      });
-  } else if (mode === 'quiz') {
-    (transformed as QuizQuestion[]).forEach(q =>
-      addConcept({ id: generateConceptId(q.question), content: q.question, format: 'quiz', payload: q })
-    );
-  }
-}
+import { TransformMode } from '@/types';
+import { recordReview, generateConceptId } from '@/lib/spacedRepetition';
+import { Sparkles, Zap, MessageSquare, BookOpen, Loader2, ArrowLeft } from 'lucide-react';
 
 const modes = [
   { id: 'simplify' as TransformMode, label: 'Simplify It', icon: BookOpen, color: '#6C5CE7' },
@@ -71,55 +19,33 @@ const modes = [
   { id: 'quiz' as TransformMode, label: 'Quiz Me', icon: MessageSquare, color: '#FFD166' },
 ];
 
+const MOOD_DEFAULT_MODE: Record<string, TransformMode> = {
+  'locked-in': 'quiz',
+  'brain-fog': 'simplify',
+  'adhd-spiral': 'tiktok',
+  'panic-mode': 'panic',
+};
+
 export default function ResultsPage() {
   const router = useRouter();
   const { session, updateTransformedContent, setCurrentMode } = useStudySession();
-  const [selectedMode, setSelectedMode] = useState<TransformMode>('tiktok');
+  const defaultMode: TransformMode = (session.mood && MOOD_DEFAULT_MODE[session.mood]) ?? 'tiktok';
+  const [selectedMode, setSelectedMode] = useState<TransformMode>(defaultMode);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [tiktokIndex, setTiktokIndex] = useState(0);
-  const [dueCounts, setDueCounts] = useState<DueCountByFormat | null>(null);
-  const [showReview, setShowReview] = useState(false);
-  const [reviewConcepts, setReviewConcepts] = useState<ReturnType<typeof getDueConcepts>>([]);
 
-  const refreshDueCount = useCallback(() => {
-    setDueCounts(getDueCountByFormat());
+  const handleQuizComplete = useCallback((results: QuizResult[]) => {
+    results.forEach(({ questionText, correct }) => {
+      if (questionText) recordReview(generateConceptId(questionText), correct ? 5 : 2);
+    });
   }, []);
-
-  const handleStartReview = () => {
-    setReviewConcepts(getDueConcepts());
-    setShowReview(true);
-  };
-
-  const handleReviewClose = () => {
-    setShowReview(false);
-    refreshDueCount();
-  };
-
-  const handleQuizComplete = useCallback(
-    (results: QuizResult[]) => {
-      const questions = session.transformedContent.quiz;
-      if (!questions) return;
-      results.forEach(({ questionIndex, correct }) => {
-        const question = questions[questionIndex];
-        if (question) {
-          recordReview(generateConceptId(question.question), correct ? 4 : 1);
-        }
-      });
-      refreshDueCount();
-    },
-    [session.transformedContent.quiz, refreshDueCount]
-  );
 
   useEffect(() => {
     if (!session.originalContent) {
       router.push('/upload');
     }
   }, [session.originalContent, router]);
-
-  useEffect(() => {
-    refreshDueCount();
-  }, [refreshDueCount]);
 
   useEffect(() => {
     const loadTransformation = async () => {
@@ -143,12 +69,6 @@ export default function ResultsPage() {
 
         const data = await response.json();
         updateTransformedContent(selectedMode, data.transformed);
-        const contentId = generateConceptId(session.originalContent);
-        if (!isContentModeProcessed(contentId, selectedMode)) {
-          extractAndAddConcepts(selectedMode, data.transformed);
-          markContentModeProcessed(contentId, selectedMode);
-        }
-        refreshDueCount();
       } catch (err) {
         setError('Failed to transform content. Please try again.');
         console.error(err);
@@ -160,7 +80,7 @@ export default function ResultsPage() {
     if (session.originalContent) {
       loadTransformation();
     }
-  }, [selectedMode, session.originalContent, session.mood, session.transformedContent, updateTransformedContent, refreshDueCount]);
+  }, [selectedMode, session.originalContent, session.mood, session.transformedContent, updateTransformedContent]);
 
   const handleModeChange = (mode: TransformMode) => {
     setSelectedMode(mode);
@@ -183,40 +103,21 @@ export default function ResultsPage() {
         {/* Header */}
         <div className="flex justify-between items-center mb-8">
           <div className="flex items-center gap-4">
+            <Link href="/upload">
+              <button className="text-gray-500 hover:text-white transition-colors" aria-label="Back">
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+            </Link>
             <BrainMascot state={isLoading ? 'thinking' : 'excited'} size="sm" />
             <div>
               <h1 className="text-2xl md:text-3xl font-bold text-white tracking-tight">
-                Your Transformed Content
+                Your Transformed Notes
               </h1>
-              <div className="flex items-center gap-2 mt-1 flex-wrap">
-                {session.mood && (
-                  <span className="badge-purple inline-block">
-                    {session.mood.replace('-', ' ')}
-                  </span>
-                )}
-                {dueCounts && dueCounts.total > 0 && (
-                  <button onClick={handleStartReview} className="text-left group">
-                    <span className="badge-cyan flex items-center gap-1.5 group-hover:opacity-80 transition-opacity">
-                      <Brain className="w-3 h-3" />
-                      {dueCounts.total} due for review
-                    </span>
-                    <div className="flex gap-2 mt-0.5 flex-wrap">
-                      {dueCounts.tiktok > 0 && (
-                        <span className="text-xs text-gray-500">{dueCounts.tiktok} TikTok</span>
-                      )}
-                      {dueCounts.quiz > 0 && (
-                        <span className="text-xs text-gray-500">{dueCounts.quiz} Quiz</span>
-                      )}
-                      {dueCounts.panic > 0 && (
-                        <span className="text-xs text-gray-500">{dueCounts.panic} Panic</span>
-                      )}
-                      {dueCounts.simplify > 0 && (
-                        <span className="text-xs text-gray-500">{dueCounts.simplify} Simplify</span>
-                      )}
-                    </div>
-                  </button>
-                )}
-              </div>
+              {session.mood && (
+                <span className="badge-purple inline-block mt-1">
+                  {session.mood.replace('-', ' ')}
+                </span>
+              )}
             </div>
           </div>
           <Link href="/chat">
@@ -237,7 +138,7 @@ export default function ResultsPage() {
               <button
                 key={mode.id}
                 onClick={() => handleModeChange(mode.id)}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium transition-all whitespace-nowrap text-sm"
+                className="flex items-center gap-2 px-5 py-2.5 rounded-xl font-medium transition-all whitespace-nowrap text-sm relative"
                 style={isSelected ? {
                   background: `linear-gradient(135deg, rgba(108,92,231,0.3), rgba(${mode.id === 'tiktok' ? '0,240,255' : mode.id === 'panic' ? '255,121,198' : mode.id === 'quiz' ? '255,209,102' : '108,92,231'},0.2))`,
                   border: `1px solid ${mode.color}55`,
@@ -251,6 +152,9 @@ export default function ResultsPage() {
               >
                 <Icon className="w-4 h-4" />
                 {mode.label}
+                {mode.id === defaultMode && (
+                  <span className="text-xs opacity-60 font-normal">✦ your vibe</span>
+                )}
               </button>
             );
           })}
@@ -315,22 +219,7 @@ export default function ResultsPage() {
           )}
         </div>
 
-        {/* Back link */}
-        <div className="text-center">
-          <Link href="/upload">
-            <button className="text-sm transition-colors duration-200" style={{ color: '#4b5563' }}
-                    onMouseEnter={e => (e.currentTarget.style.color = '#6C5CE7')}
-                    onMouseLeave={e => (e.currentTarget.style.color = '#4b5563')}>
-              ← Upload different content
-            </button>
-          </Link>
-        </div>
       </div>
-
-      {/* Review session modal */}
-      {showReview && (
-        <ReviewSession concepts={reviewConcepts} onClose={handleReviewClose} />
-      )}
     </div>
   );
 }

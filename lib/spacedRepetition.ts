@@ -1,28 +1,6 @@
 import { SRConcept, TransformMode } from '@/types';
 
 const STORAGE_KEY = 'memoryos_sr';
-const PROCESSED_KEY = 'memoryos_sr_processed';
-
-function getProcessed(): Set<string> {
-  if (typeof window === 'undefined') return new Set();
-  try {
-    return new Set(JSON.parse(localStorage.getItem(PROCESSED_KEY) ?? '[]') as string[]);
-  } catch {
-    return new Set();
-  }
-}
-
-/** Returns true if this (contentId, mode) pair has already had concepts extracted. */
-export function isContentModeProcessed(contentId: string, mode: TransformMode): boolean {
-  return getProcessed().has(`${contentId}_${mode}`);
-}
-
-/** Mark a (contentId, mode) pair as processed so it won't be extracted again. */
-export function markContentModeProcessed(contentId: string, mode: TransformMode): void {
-  const processed = getProcessed();
-  processed.add(`${contentId}_${mode}`);
-  localStorage.setItem(PROCESSED_KEY, JSON.stringify([...processed]));
-}
 
 const FORMAT_CYCLE: TransformMode[] = ['quiz', 'tiktok', 'panic', 'simplify'];
 
@@ -66,7 +44,15 @@ export type NewConcept = Pick<SRConcept, 'id' | 'content' | 'format'> & {
 
 export function addConcept(concept: NewConcept): void {
   const concepts = load();
-  if (concepts.some(c => c.id === concept.id)) return;
+  const existingIdx = concepts.findIndex(c => c.id === concept.id);
+
+  if (existingIdx !== -1) {
+    // Re-uploading the same content means the student wants to study it now.
+    concepts[existingIdx] = { ...concepts[existingIdx], dueDate: Date.now() };
+    save(concepts);
+    return;
+  }
+
   save([
     ...concepts,
     {
